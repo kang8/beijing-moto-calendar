@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { holiday } from "@kang8/chinese-holidays";
 
 const SOURCE_URL = "https://jtgl.beijing.gov.cn/jgj/lszt/659722/660341/";
 const TIMEZONE = "Asia/Shanghai";
@@ -229,12 +230,17 @@ function buildEvent(
   days: Weekday[],
   now: string,
 ): string {
-  const firstDate = firstMatchingDate(cycle.startDate, cycle.endDate, days);
+  const dates = matchingDates(cycle.startDate, cycle.endDate, days);
+  const [firstDate] = dates;
   if (!firstDate) {
     throw new Error(
       `Cycle ${cycle.startDate} to ${cycle.endDate} has no matching weekdays.`,
     );
   }
+
+  const exclusions = dates
+    .filter(isPublicHoliday)
+    .map((date) => `EXDATE;TZID=${TIMEZONE}:${formatLocalDateTime(date, "070000")}`);
 
   const title = `🚫 北京尾号${plateTail}限行`;
   const description = `北京交管局 ${SOURCE_URL}`;
@@ -248,27 +254,36 @@ function buildEvent(
     `DTSTART;TZID=${TIMEZONE}:${formatLocalDateTime(firstDate, "070000")}`,
     `DTEND;TZID=${TIMEZONE}:${formatLocalDateTime(firstDate, "200000")}`,
     `RRULE:FREQ=WEEKLY;BYDAY=${days.join(",")};UNTIL=${formatUntil(cycle.endDate)}`,
+    ...exclusions,
     "END:VEVENT",
   ].join("\r\n");
 }
 
-function firstMatchingDate(
+function matchingDates(
   startDate: string,
   endDate: string,
   days: Weekday[],
-): string | null {
+): string[] {
+  const dates: string[] = [];
   const targetDays = new Set(days.map(weekdayToDateDay));
   const current = parseIsoDateAsUtc(startDate);
   const end = parseIsoDateAsUtc(endDate);
 
   while (current <= end) {
     if (targetDays.has(current.getUTCDay())) {
-      return formatIsoDate(current);
+      dates.push(formatIsoDate(current));
     }
     current.setUTCDate(current.getUTCDate() + 1);
   }
 
-  return null;
+  return dates;
+}
+
+function isPublicHoliday(date: string): boolean {
+  const [year, month, day] = date.split("-").map(Number);
+  // The library reads local Date fields. Pass the Beijing civil date as components,
+  // not as an instant that could fall on the previous day in the runner's timezone.
+  return holiday.isPublicHoliday(new Date(year, month - 1, day, 12));
 }
 
 function weekdayToDateDay(day: Weekday): number {
