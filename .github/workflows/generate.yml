@@ -1,8 +1,7 @@
 name: Generate calendar
 
 on:
-  schedule:
-    - cron: "0 0 20-28 3,6,9,12 *"
+  # event-weaver dispatches this workflow on days 20-28 of Mar, Jun, Sep and Dec at 08:00 Beijing time.
   workflow_dispatch:
   push:
     branches:
